@@ -40,11 +40,31 @@ class File(db.Model):
     mime_type = db.Column(db.String(120), nullable=False, default="application/octet-stream")
     sha256_hash = db.Column(db.String(64), nullable=False, default="")
     revoked = db.Column(db.Boolean, default=False)
+    expires_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    max_downloads = db.Column(db.Integer, nullable=True)
+    download_count = db.Column(db.Integer, nullable=False, default=0)
 
     created_at = db.Column(db.DateTime(timezone=True), default=utc_now)
 
     keys = db.relationship("FileKey", backref="file", lazy=True, cascade="all, delete-orphan")
     events = db.relationship("FileEvent", backref="file", lazy=True, cascade="all, delete-orphan")
+
+    @property
+    def is_expired(self) -> bool:
+        if not self.expires_at:
+            return False
+        exp = self.expires_at
+        if exp.tzinfo is None:
+            exp = exp.replace(tzinfo=timezone.utc)
+        return utc_now() >= exp
+
+    @property
+    def is_download_limit_reached(self) -> bool:
+        return self.max_downloads is not None and (self.download_count or 0) >= self.max_downloads
+
+    @property
+    def is_accessible(self) -> bool:
+        return not self.revoked and not self.is_expired and not self.is_download_limit_reached
 
     def __repr__(self):
         return f"<File {self.filename} (id={self.id})>"

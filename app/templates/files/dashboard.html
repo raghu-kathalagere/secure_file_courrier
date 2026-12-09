@@ -33,6 +33,7 @@
                 <tr>
                   <th>Filename</th>
                   <th>Size</th>
+                  <th>Downloads</th>
                   <th>Status</th>
                   <th>Actions</th>
                 </tr>
@@ -46,18 +47,27 @@
                     </a>
                   </td>
                   <td class="text-muted small text-nowrap">{{ f.file_size | filesize }}</td>
+                  <td class="text-muted small text-nowrap">
+                    {{ f.download_count }}{% if f.max_downloads %}/{{ f.max_downloads }}{% endif %}
+                  </td>
                   <td>
                     {% if f.revoked %}
                       <span class="badge bg-danger">Revoked</span>
+                    {% elif f.is_expired %}
+                      <span class="badge bg-warning text-dark">Expired</span>
+                    {% elif f.is_download_limit_reached %}
+                      <span class="badge bg-warning text-dark">Limit Reached</span>
                     {% else %}
                       <span class="badge bg-success">Active</span>
                     {% endif %}
                   </td>
                   <td class="text-nowrap">
-                    {% if not f.revoked %}
-                      <a href="{{ url_for('files.download', file_id=f.id) }}" class="btn btn-sm btn-outline-info">
+                    {% if f.is_accessible %}
+                      <a href="{{ url_for('files.download', file_id=f.id) }}" class="btn btn-sm btn-outline-info" title="Download">
                         <i class="bi bi-download"></i>
                       </a>
+                    {% endif %}
+                    {% if not f.revoked %}
                       <form
                         action="{{ url_for('files.revoke', file_id=f.id) }}"
                         method="POST" class="d-inline confirm-submit"
@@ -114,9 +124,15 @@
                   <td class="text-muted small text-nowrap">{{ f.file_size | filesize }}</td>
                   <td>{{ f.owner.email }}</td>
                   <td class="text-nowrap">
-                    <a href="{{ url_for('files.download', file_id=f.id) }}" class="btn btn-sm btn-outline-info">
-                      <i class="bi bi-download"></i>
-                    </a>
+                    {% if f.is_accessible %}
+                      <a href="{{ url_for('files.download', file_id=f.id) }}" class="btn btn-sm btn-outline-info" title="Download">
+                        <i class="bi bi-download"></i>
+                      </a>
+                    {% elif f.is_expired %}
+                      <span class="badge bg-warning text-dark">Expired</span>
+                    {% elif f.is_download_limit_reached %}
+                      <span class="badge bg-warning text-dark">Limit Reached</span>
+                    {% endif %}
                   </td>
                 </tr>
                 {% endfor %}

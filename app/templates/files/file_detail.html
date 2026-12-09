@@ -33,11 +33,22 @@
   {% if file.created_at %}
   <p class="mb-2"><strong>Uploaded (UTC):</strong> {{ file.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</p>
   {% endif %}
-
   <p class="mb-2">
+    <strong>Downloads:</strong>
+    {{ file.download_count }}{% if file.max_downloads %} / {{ file.max_downloads }}{% endif %}
+  </p>
+  {% if file.expires_at %}
+  <p class="mb-2"><strong>Expires (UTC):</strong> {{ file.expires_at.strftime('%Y-%m-%d %H:%M:%S') }}</p>
+  {% endif %}
+
+  <p class="mb-3">
     <strong>Status:</strong>
     {% if file.revoked %}
       <span class="badge bg-danger">Revoked</span>
+    {% elif file.is_expired %}
+      <span class="badge bg-warning text-dark">Expired</span>
+    {% elif file.is_download_limit_reached %}
+      <span class="badge bg-warning text-dark">Limit Reached</span>
     {% else %}
       <span class="badge bg-success">Active</span>
     {% endif %}
@@ -45,11 +56,44 @@
 
   {% if recipients %}
   <p class="mb-2"><strong>Authorized Recipients:</strong></p>
-  <ul class="small">
+  <ul class="list-group list-group-flush mb-3">
     {% for user in recipients %}
-      <li>{{ user.email }}</li>
+      <li class="list-group-item bg-transparent text-light border-secondary d-flex justify-content-between align-items-center px-0">
+        <span class="small">
+          {{ user.email }}
+          {% if user.id == file.owner_id %}
+            <span class="badge bg-info text-dark ms-1">Owner</span>
+          {% endif %}
+        </span>
+        {% if is_owner and user.id != file.owner_id and not file.revoked %}
+          <form
+            method="POST"
+            action="{{ url_for('files.unshare_file', file_id=file.id, user_id=user.id) }}"
+            class="confirm-submit"
+            data-confirm-message="Remove access for {{ user.email }}? The file encryption key will be rotated."
+          >
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn btn-sm btn-outline-warning">
+              <i class="bi bi-person-dash"></i> Remove
+            </button>
+          </form>
+        {% endif %}
+      </li>
     {% endfor %}
   </ul>
+  {% endif %}
+
+  {% if is_owner and share_form %}
+  <form method="POST" action="{{ url_for('files.share_file', file_id=file.id) }}" class="row g-2 align-items-end mt-2">
+    {{ share_form.hidden_tag() }}
+    <div class="col-sm-8 col-md-6">
+      {{ share_form.recipient_id.label(class="form-label small text-muted mb-1") }}
+      {{ share_form.recipient_id(class="form-select form-select-sm") }}
+    </div>
+    <div class="col-auto">
+      {{ share_form.submit(class="btn btn-sm btn-outline-info") }}
+    </div>
+  </form>
   {% endif %}
 </div>
 
@@ -59,8 +103,7 @@
   </h5>
 
   <div class="d-flex gap-2 flex-wrap">
-
-    {% if not file.revoked %}
+    {% if file.is_accessible %}
       <a href="{{ url_for('files.download', file_id=file.id) }}"
          class="btn btn-info">
         <i class="bi bi-download"></i> Download

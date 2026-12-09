@@ -37,9 +37,13 @@
               <td>{{ e.user.email if e.user else 'Unknown' }}</td>
               <td>
                 {% if e.action == "UPLOAD" %}
-                  <span class="badge bg-info">UPLOAD</span>
+                  <span class="badge bg-info text-dark">UPLOAD</span>
                 {% elif e.action == "DOWNLOAD" %}
                   <span class="badge bg-success">DOWNLOAD</span>
+                {% elif e.action == "SHARE" %}
+                  <span class="badge bg-primary">SHARE</span>
+                {% elif e.action == "UNSHARE" %}
+                  <span class="badge bg-warning text-dark">UNSHARE</span>
                 {% elif e.action == "REVOKE" %}
                   <span class="badge bg-danger">REVOKE</span>
                 {% else %}
