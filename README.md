@@ -1,31 +1,31 @@
 # Secure File Courier
 
-A Flask-based web application for secure file sharing and storage with user authentication and encryption support.
+A Flask-based web application for encrypted file sharing with per-user RSA-2048 key wrapping, AES-256-GCM authenticated encryption, team isolation, expiring shares, and audit logging.
 
 ## Features
 
-- **User Authentication**: Secure user registration and login with bcrypt password hashing
-- **File Management**: Upload, download, and manage files with a responsive dashboard
-- **Encryption**: Encrypted file storage using PyCryptodome for enhanced security
-- **Session Management**: Secure session handling with Flask-Login
-- **Form Validation**: Email validation and CSRF protection with Flask-WTF
-- **File Limits**: 100 MB maximum file upload size
-- **Database**: SQLite for user and file metadata storage
+- **Hybrid Encryption**: Files are encrypted with a unique 256-bit AES-GCM key (`nonce | tag | ciphertext`), and each authorized recipient receives a copy of the AES key wrapped with their RSA-2048 public key (PKCS#1 OAEP).
+- **Encrypted Keys at Rest**: User RSA private keys are encrypted with AES-256-GCM using `KEY_ENCRYPTION_KEY` before being stored in the database.
+- **File Integrity & Content Validation**: Computes and stores a SHA-256 checksum on upload, verifies integrity on download, enforces an extension allow-list, validates file magic bytes/structure, and blocks ZIP/OOXML path traversal or XXE declarations.
+- **Team-Isolated Sharing & Key Rotation**: Recipients are restricted to the owner's team. Owners can grant access after upload or remove a recipient (automatically rotating the file's AES-256 key and re-encrypting the stored blob).
+- **Expiring & Download-Limited Shares**: Optional link expiration (`1h`, `24h`, `7d`, `30d`) and maximum download count (`1–1000`).
+- **Instant Revocation & Audit Trail**: Owners can revoke a file to wipe the ciphertext from disk and delete all wrapped keys, and inspect `UPLOAD`, `DOWNLOAD`, `SHARE`, `UNSHARE`, and `REVOKE` events.
+- **Dashboard Search & Account Security**: Filter files by filename and status, view your RSA public key SHA-256 fingerprint, and rotate your password.
+- **Web Hardening**: Global CSRF protection (`Flask-WTF`), `POST`-only logout with session clearing, open-redirect validation, sliding-window rate limiting, SRI hashes on CDN assets, and strict security headers (`CSP`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`).
 
 ## Technologies
 
 - **Backend**: Flask, Flask-SQLAlchemy, Flask-Login, Flask-Bcrypt, Flask-WTF
-- **Security**: Bcrypt (password hashing), PyCryptodome (file encryption)
-- **Database**: SQLite
-- **Frontend**: HTML, CSS, JavaScript
-- **Validation**: Email-validator
+- **Cryptography**: PyCryptodome (RSA-2048 OAEP, AES-256-GCM, SHA-256)
+- **Database**: SQLite (configurable via `DATABASE_URL`)
+- **Frontend**: Bootstrap 5.3.2, Bootstrap Icons 1.11.1, Vanilla JS
 
 ## Installation
 
 ### Prerequisites
 
-- Python 3.7 or higher
-- pip (Python package manager)
+- Python 3.10 or higher
+- `pip`
 
 ### Setup
 
@@ -35,13 +35,13 @@ A Flask-based web application for secure file sharing and storage with user auth
    cd secure_file_courrier
    ```
 
-2. **Create a virtual environment** (recommended)
+2. **Create a virtual environment**
    ```bash
-   python -m venv venv
-   # On Windows
-   venv\Scripts\activate
-   # On macOS/Linux
-   source venv/bin/activate
+   python3 -m venv .venv
+   # macOS / Linux
+   source .venv/bin/activate
+   # Windows
+   .venv\Scripts\activate
    ```
 
 3. **Install dependencies**
@@ -49,157 +49,90 @@ A Flask-based web application for secure file sharing and storage with user auth
    pip install -r requirements.txt
    ```
 
-4. **Set environment variables** (optional)
+4. **Configure environment variables**
    ```bash
-   # Create a .env file
-   echo SECRET_KEY=your-secret-key-here > .env
+   cp .env.example .env
    ```
+   Update `.env` with strong random values for `SECRET_KEY` and `KEY_ENCRYPTION_KEY` (64 hex characters for AES-256).
+   In development, if they are omitted, local secrets are generated automatically in `instance/`. In production (`APP_ENV=production`), both variables are required.
 
 5. **Run the application**
    ```bash
    python run.py
    ```
+   Open `http://127.0.0.1:5000` in your browser.
 
-   The application will be available at `http://127.0.0.1:5000`
+## Running Tests
 
-## Usage
+Run the automated test suite with Python's built-in `unittest`:
 
-### Getting Started
-
-1. **Register a new account**
-   - Navigate to the registration page
-   - Enter your email and password
-   - Create your account
-
-2. **Login**
-   - Use your credentials to login
-   - Your session will be remembered for 7 days
-
-3. **Upload Files**
-   - Click on "Upload" in the dashboard
-   - Select a file (max 100 MB)
-   - Files are automatically encrypted and stored securely
-
-4. **Manage Files**
-   - View all your uploaded files in the dashboard
-   - Download files when needed
-   - Delete files you no longer need
-   - View file details and activity logs
+```bash
+python -m unittest discover -s tests -v
+```
 
 ## Project Structure
 
 ```
-secure_file_courier/
+secure_file_courrier/
 ├── app/
-│   ├── __init__.py              # Flask app factory
-│   ├── crypto_utils.py          # Encryption utilities
-│   ├── extensions.py            # Flask extensions (DB, Login, Bcrypt)
-│   ├── models.py                # Database models
-│   ├── storage_utils.py         # File storage utilities
-│   ├── auth/                    # Authentication module
-│   │   ├── routes.py            # Auth routes (login, register)
-│   │   ├── forms.py             # Login/Register forms
-│   │   └── __init__.py
-│   ├── files/                   # File management module
-│   │   ├── routes.py            # File routes (upload, download)
-│   │   ├── forms.py             # File upload forms
-│   │   └── __init__.py
-│   ├── static/                  # Static files
-│   │   ├── css/
-│   │   │   └── style.css
-│   │   └── js/
-│   │       └── main.js
-│   └── templates/               # HTML templates
-│       ├── base.html            # Base template
-│       ├── auth/                # Auth templates
-│       │   ├── login.html
-│       │   └── register.html
-│       └── files/               # File templates
-│           ├── dashboard.html
-│           ├── file_detail.html
-│           ├── logs.html
-│           └── upload.html
-├── data/                        # Uploaded files directory
-├── config.py                    # Configuration settings
-├── run.py                       # Application entry point
-├── requirements.txt             # Project dependencies
-└── README.md                    # This file
+│   ├── __init__.py              # Flask app factory, security headers, error handlers
+│   ├── crypto_utils.py          # RSA-2048, AES-256-GCM, key-at-rest encryption, SHA-256
+│   ├── extensions.py            # SQLAlchemy, LoginManager, Bcrypt, CSRFProtect
+│   ├── models.py                # User, File, FileKey, FileEvent models
+│   ├── security_utils.py        # Rate limiter, safe redirect, magic-byte & ZIP/XML validation
+│   ├── storage_utils.py         # Path-safe encrypted file storage in UPLOAD_FOLDER
+│   ├── auth/
+│   │   ├── forms.py             # Register, Login, ChangePassword forms
+│   │   └── routes.py            # Auth views, account page, and JSON auth APIs
+│   ├── files/
+│   │   ├── forms.py             # Upload and ShareRecipient forms
+│   │   └── routes.py            # Dashboard, upload, download, share, unshare, revoke, logs, APIs
+│   ├── static/
+│   │   ├── css/style.css
+│   │   └── js/main.js           # Password toggle, strength meter, Bootstrap confirm modal
+│   └── templates/
+│       ├── base.html
+│       ├── error.html
+│       ├── auth/ (login.html, register.html, account.html)
+│       └── files/ (dashboard.html, upload.html, file_detail.html, logs.html)
+├── tests/
+│   └── test_app.py              # Unit & integration security tests
+├── .env.example
+├── .gitignore
+├── config.py
+├── requirements.txt
+└── run.py
 ```
 
-## Configuration
+## Routes & API Endpoints
 
-Edit `config.py` to customize settings:
+### Web Routes
+- `GET, POST /register` — Create account and generate RSA-2048 keypair
+- `GET, POST /login` — Authenticate with session cookie
+- `POST /logout` — CSRF-protected logout and session clear
+- `GET, POST /account` — View RSA key fingerprint and change password
+- `GET /` — Dashboard with stats, search (`?q=`), and status filter (`?status=`)
+- `GET, POST /upload` — Upload encrypted file with optional recipients, expiration, and download limit
+- `GET /files/<file_id>` — File details, recipient management, and actions
+- `GET /files/<file_id>/download` — Decrypt, verify SHA-256, and download attachment
+- `POST /files/<file_id>/share` — Grant access to a teammate
+- `POST /files/<file_id>/unshare/<user_id>` — Revoke recipient access and rotate AES-256 key
+- `POST /files/<file_id>/revoke` — Wipe encrypted file and delete all keys
+- `GET /files/<file_id>/logs` — View file audit trail
 
-```python
-# Secret key for session management
-SECRET_KEY = "your-secret-key"
+### JSON API
+- `GET /api/csrf-token` — Obtain a CSRF token for `X-CSRFToken`
+- `POST /api/register` — Register a user via JSON
+- `POST /api/login` — Sign in via JSON
+- `GET /api/files` — List owned and shared files with metadata
+- `GET /api/files/<file_id>/logs` — Fetch audit events for an owned file
 
-# Maximum file upload size (default: 100 MB)
-MAX_CONTENT_LENGTH = 100 * 1024 * 1024
+## Production Checklist
 
-# Database location
-SQLALCHEMY_DATABASE_URI = "sqlite:///secure_courier.db"
-
-# Session cookie settings
-SESSION_COOKIE_HTTPONLY = True
-SESSION_COOKIE_SECURE = False  # Set to True for HTTPS
-```
-
-## Security Considerations
-
-⚠️ **Important**: This application is in development mode. Before deploying to production:
-
-1. Change the `SECRET_KEY` in `config.py` to a strong, random value
-2. Set `debug=False` in `run.py`
-3. Enable `SESSION_COOKIE_SECURE = True` when using HTTPS
-4. Use a production-grade database (PostgreSQL, MySQL)
-5. Set up proper HTTPS/SSL certificates
-6. Configure environment variables properly with a `.env` file
-7. Run behind a production WSGI server (Gunicorn, uWSGI)
-
-## API Endpoints
-
-### Authentication
-- `POST /register` - Register a new user
-- `POST /login` - Login user
-- `GET /logout` - Logout user
-
-### Files
-- `GET /dashboard` - View file dashboard
-- `GET /upload` - Upload file page
-- `POST /upload` - Process file upload
-- `GET /file/<file_id>` - View file details
-- `GET /download/<file_id>` - Download file
-- `DELETE /file/<file_id>` - Delete file
-- `GET /logs` - View activity logs
-
-## Troubleshooting
-
-### Port Already in Use
-If port 5000 is already in use, modify `run.py`:
-```python
-app.run(host="127.0.0.1", port=8000, debug=True)
-```
-
-### Database Errors
-Delete `secure_courier.db` to reset the database:
-```bash
-rm secure_courier.db  # or del secure_courier.db on Windows
-```
-
-### Import Errors
-Ensure all dependencies are installed:
-```bash
-pip install -r requirements.txt
-```
-
-## Contributing
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
+1. Set `APP_ENV=production`, a strong `SECRET_KEY`, and a 64-hex-character `KEY_ENCRYPTION_KEY`.
+2. Set `SESSION_COOKIE_SECURE=true` and serve over HTTPS (`__Host-session` / `__Host-remember` cookies activate automatically).
+3. Use a production database (`DATABASE_URL`) and WSGI server (e.g., Gunicorn) behind a reverse proxy.
+4. Keep `debug=False` in production.
 
 ## License
 
@@ -208,11 +141,3 @@ This project is open source and available under the MIT License.
 ## Author
 
 **Raghu Kathalagere**
-
-## Support
-
-For issues, questions, or suggestions, please open an issue on GitHub.
-
----
-
-**Note**: This is a development project. Always review security practices before using in production environments.

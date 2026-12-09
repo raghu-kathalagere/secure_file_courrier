@@ -3,13 +3,16 @@
 
 {% block content %}
 <div class="row mb-4">
-  <div class="col-12 d-flex justify-content-between align-items-center">
+  <div class="col-12 d-flex justify-content-between align-items-center flex-wrap gap-2">
     <div>
       <h2 class="text-info mb-1">
         <i class="bi bi-grid"></i> Dashboard
       </h2>
       <p class="text-muted mb-0">
-        Welcome, <span class="text-warning">{{ current_user.email }}</span>.
+        Welcome, <span class="text-warning">{{ current_user.email }}</span>
+        {% if current_user.team_name %}
+          <span class="badge bg-secondary ms-1">Team: {{ current_user.team_name }}</span>
+        {% endif %}
       </p>
     </div>
     <a href="{{ url_for('files.upload') }}" class="btn btn-info">
@@ -17,6 +20,58 @@
     </a>
   </div>
 </div>
+
+<!-- Summary Stats -->
+<div class="row g-3 mb-4">
+  <div class="col-sm-4">
+    <div class="card cyber-card p-3">
+      <div class="small text-muted">Owned Files</div>
+      <div class="fs-4 fw-bold text-info">{{ stats.owned_total }}</div>
+    </div>
+  </div>
+  <div class="col-sm-4">
+    <div class="card cyber-card p-3">
+      <div class="small text-muted">Active Owned</div>
+      <div class="fs-4 fw-bold text-success">{{ stats.active_owned }}</div>
+    </div>
+  </div>
+  <div class="col-sm-4">
+    <div class="card cyber-card p-3">
+      <div class="small text-muted">Shared With You</div>
+      <div class="fs-4 fw-bold text-warning">{{ stats.shared_total }}</div>
+    </div>
+  </div>
+</div>
+
+<!-- Search & Filter -->
+<form method="GET" action="{{ url_for('files.dashboard') }}" class="row g-2 mb-4">
+  <div class="col-md-6">
+    <input
+      type="text"
+      name="q"
+      value="{{ query_text }}"
+      class="form-control"
+      placeholder="Search by filename..."
+      aria-label="Search by filename"
+    >
+  </div>
+  <div class="col-md-3">
+    <select name="status" class="form-select" aria-label="Filter by status">
+      <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All Statuses</option>
+      <option value="active" {% if status_filter == 'active' %}selected{% endif %}>Active</option>
+      <option value="expired" {% if status_filter == 'expired' %}selected{% endif %}>Expired / Limit Reached</option>
+      <option value="revoked" {% if status_filter == 'revoked' %}selected{% endif %}>Revoked</option>
+    </select>
+  </div>
+  <div class="col-md-3 d-flex gap-2">
+    <button type="submit" class="btn btn-outline-info flex-grow-1">
+      <i class="bi bi-search"></i> Filter
+    </button>
+    {% if query_text or status_filter != 'all' %}
+      <a href="{{ url_for('files.dashboard') }}" class="btn btn-outline-secondary">Reset</a>
+    {% endif %}
+  </div>
+</form>
 
 <div class="row g-4">
   <!-- Owned files -->
@@ -32,6 +87,8 @@
               <thead>
                 <tr>
                   <th>Filename</th>
+                  <th>Size</th>
+                  <th>Downloads</th>
                   <th>Status</th>
                   <th>Actions</th>
                 </tr>
@@ -44,24 +101,35 @@
                       {{ f.filename }}
                     </a>
                   </td>
+                  <td class="text-muted small text-nowrap">{{ f.file_size | filesize }}</td>
+                  <td class="text-muted small text-nowrap">
+                    {{ f.download_count }}{% if f.max_downloads %}/{{ f.max_downloads }}{% endif %}
+                  </td>
                   <td>
                     {% if f.revoked %}
                       <span class="badge bg-danger">Revoked</span>
+                    {% elif f.is_expired %}
+                      <span class="badge bg-warning text-dark">Expired</span>
+                    {% elif f.is_download_limit_reached %}
+                      <span class="badge bg-warning text-dark">Limit Reached</span>
                     {% else %}
                       <span class="badge bg-success">Active</span>
                     {% endif %}
                   </td>
                   <td class="text-nowrap">
-                    {% if not f.revoked %}
-                      <a href="{{ url_for('files.download', file_id=f.id) }}" class="btn btn-sm btn-outline-info">
+                    {% if f.is_accessible %}
+                      <a href="{{ url_for('files.download', file_id=f.id) }}" class="btn btn-sm btn-outline-info" title="Download">
                         <i class="bi bi-download"></i>
                       </a>
+                    {% endif %}
+                    {% if not f.revoked %}
                       <form
                         action="{{ url_for('files.revoke', file_id=f.id) }}"
-                        method="POST" class="d-inline"
-                        onsubmit="return confirm('Revoke this file? This cannot be undone.')"
+                        method="POST" class="d-inline confirm-submit"
+                        data-confirm-message="Revoke '{{ f.filename }}'? This will permanently wipe encrypted file data and all recipient keys."
                       >
-                        <button type="submit" class="btn btn-sm btn-outline-danger">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Revoke access">
                           <i class="bi bi-x-circle"></i>
                         </button>
                       </form>
@@ -95,6 +163,7 @@
               <thead>
                 <tr>
                   <th>Filename</th>
+                  <th>Size</th>
                   <th>Owner</th>
                   <th>Actions</th>
                 </tr>
@@ -107,11 +176,18 @@
                       {{ f.filename }}
                     </a>
                   </td>
+                  <td class="text-muted small text-nowrap">{{ f.file_size | filesize }}</td>
                   <td>{{ f.owner.email }}</td>
                   <td class="text-nowrap">
-                    <a href="{{ url_for('files.download', file_id=f.id) }}" class="btn btn-sm btn-outline-info">
-                      <i class="bi bi-download"></i>
-                    </a>
+                    {% if f.is_accessible %}
+                      <a href="{{ url_for('files.download', file_id=f.id) }}" class="btn btn-sm btn-outline-info" title="Download">
+                        <i class="bi bi-download"></i>
+                      </a>
+                    {% elif f.is_expired %}
+                      <span class="badge bg-warning text-dark">Expired</span>
+                    {% elif f.is_download_limit_reached %}
+                      <span class="badge bg-warning text-dark">Limit Reached</span>
+                    {% endif %}
                   </td>
                 </tr>
                 {% endfor %}
