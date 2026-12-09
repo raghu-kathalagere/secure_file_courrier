@@ -3,11 +3,11 @@ from flask import Blueprint, current_app, flash, jsonify, redirect, render_templ
 from flask_login import current_user, login_required, login_user, logout_user
 from flask_wtf.csrf import generate_csrf
 
-from ..crypto_utils import encrypt_private_key, generate_rsa_keypair
+from ..crypto_utils import encrypt_private_key, generate_rsa_keypair, public_key_fingerprint
 from ..extensions import bcrypt, db
 from ..models import User
 from ..security_utils import is_safe_redirect_url, rate_limit
-from .forms import LoginForm, RegisterForm
+from .forms import ChangePasswordForm, LoginForm, RegisterForm
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -96,6 +96,31 @@ def logout():
     session.clear()
     flash("You have been logged out.", "info")
     return redirect(url_for("auth.login"))
+
+
+@auth_bp.route("/account", methods=["GET", "POST"])
+@login_required
+@rate_limit("AUTH_RATE_LIMIT")
+def account():
+    """Display account security info and handle password updates."""
+    form = ChangePasswordForm()
+    if form.validate_on_submit():
+        if not bcrypt.check_password_hash(current_user.password_hash, form.current_password.data):
+            flash("Current password is incorrect.", "danger")
+        elif form.current_password.data == form.new_password.data:
+            flash("New password must differ from current password.", "warning")
+        else:
+            current_user.password_hash = bcrypt.generate_password_hash(
+                form.new_password.data
+            ).decode("utf-8")
+            db.session.commit()
+            logout_user()
+            session.clear()
+            flash("Password updated. Please sign in with your new password.", "success")
+            return redirect(url_for("auth.login"))
+
+    fingerprint = public_key_fingerprint(current_user.public_key)
+    return render_template("auth/account.html", form=form, fingerprint=fingerprint)
 
 
 # ========== API ENDPOINTS (JSON) ==========

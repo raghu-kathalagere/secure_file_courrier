@@ -52,3 +52,25 @@ class LoginForm(FlaskForm):
     )
     remember = BooleanField("Remember me")
     submit = SubmitField("Login")
+
+
+class ChangePasswordForm(FlaskForm):
+    current_password = PasswordField(
+        "Current Password",
+        validators=[DataRequired(), Length(max=128)],
+    )
+    new_password = PasswordField(
+        "New Password",
+        validators=[
+            DataRequired(),
+            Length(min=10, max=128, message="Password must be between 10 and 128 characters."),
+        ],
+    )
+    confirm_new_password = PasswordField(
+        "Confirm New Password",
+        validators=[
+            DataRequired(),
+            EqualTo("new_password", message="Passwords must match."),
+        ],
+    )
+    submit = SubmitField("Update Password")

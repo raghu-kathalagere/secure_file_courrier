@@ -9,6 +9,7 @@ from flask import (
     jsonify,
     redirect,
     render_template,
+    request,
     send_file,
     url_for,
 )
@@ -79,31 +80,55 @@ def _decrypt_file_for_user(file_obj: File, file_key_entry: FileKey, user: User) 
 @files_bp.route("/")
 @login_required
 def dashboard():
-    """Dashboard showing owned files and files shared with the user."""
-    owned_files = (
-        File.query.filter_by(owner_id=current_user.id)
-        .order_by(File.created_at.desc())
-        .all()
-    )
+    """Dashboard showing owned files, shared files, search, and status filter."""
+    query_text = (request.args.get("q") or "").strip()
+    status_filter = (request.args.get("status") or "all").strip().lower()
+    if status_filter not in {"all", "active", "revoked", "expired"}:
+        status_filter = "all"
+
+    owned_q = File.query.filter_by(owner_id=current_user.id)
+    if query_text:
+        owned_q = owned_q.filter(File.filename.ilike(f"%{query_text}%"))
+    all_owned = owned_q.order_by(File.created_at.desc()).all()
 
     shared_keys = FileKey.query.filter_by(user_id=current_user.id).all()
     shared_file_ids = {fk.file_id for fk in shared_keys}
-    shared_files = []
+    all_shared = []
     if shared_file_ids:
-        shared_files = (
-            File.query.filter(
-                File.id.in_(shared_file_ids),
-                File.owner_id != current_user.id,
-                File.revoked.is_(False),
-            )
-            .order_by(File.created_at.desc())
-            .all()
+        shared_q = File.query.filter(
+            File.id.in_(shared_file_ids),
+            File.owner_id != current_user.id,
+            File.revoked.is_(False),
         )
+        if query_text:
+            shared_q = shared_q.filter(File.filename.ilike(f"%{query_text}%"))
+        all_shared = shared_q.order_by(File.created_at.desc()).all()
+
+    def _matches_status(file_obj: File) -> bool:
+        if status_filter == "active":
+            return file_obj.is_accessible
+        if status_filter == "revoked":
+            return bool(file_obj.revoked)
+        if status_filter == "expired":
+            return (not file_obj.revoked) and (file_obj.is_expired or file_obj.is_download_limit_reached)
+        return True
+
+    owned_files = [f for f in all_owned if _matches_status(f)]
+    shared_files = [f for f in all_shared if _matches_status(f)]
+
+    stats = {
+        "owned_total": File.query.filter_by(owner_id=current_user.id).count(),
+        "shared_total": len(shared_file_ids - {f.id for f in File.query.filter_by(owner_id=current_user.id).all()}),
+        "active_owned": sum(1 for f in File.query.filter_by(owner_id=current_user.id).all() if f.is_accessible),
+    }
 
     return render_template(
         "files/dashboard.html",
         owned_files=owned_files,
         shared_files=shared_files,
+        query_text=query_text,
+        status_filter=status_filter,
+        stats=stats,
     )
 
 
