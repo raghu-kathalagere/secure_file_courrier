@@ -32,6 +32,7 @@
               <thead>
                 <tr>
                   <th>Filename</th>
+                  <th>Size</th>
                   <th>Status</th>
                   <th>Actions</th>
                 </tr>
@@ -44,6 +45,7 @@
                       {{ f.filename }}
                     </a>
                   </td>
+                  <td class="text-muted small text-nowrap">{{ f.file_size | filesize }}</td>
                   <td>
                     {% if f.revoked %}
                       <span class="badge bg-danger">Revoked</span>
@@ -96,6 +98,7 @@
               <thead>
                 <tr>
                   <th>Filename</th>
+                  <th>Size</th>
                   <th>Owner</th>
                   <th>Actions</th>
                 </tr>
@@ -108,6 +111,7 @@
                       {{ f.filename }}
                     </a>
                   </td>
+                  <td class="text-muted small text-nowrap">{{ f.file_size | filesize }}</td>
                   <td>{{ f.owner.email }}</td>
                   <td class="text-nowrap">
                     <a href="{{ url_for('files.download', file_id=f.id) }}" class="btn btn-sm btn-outline-info">

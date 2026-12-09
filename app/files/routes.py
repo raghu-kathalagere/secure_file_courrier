@@ -20,6 +20,7 @@ from ..crypto_utils import (
     decrypt_private_key,
     encrypt_file_key_for_user,
     generate_aes_key,
+    sha256_bytes,
 )
 from ..extensions import db
 from ..models import File, FileEvent, FileKey, User
@@ -119,7 +120,7 @@ def upload():
             return redirect(url_for("files.upload"))
 
         try:
-            validate_uploaded_file(
+            detected_mime = validate_uploaded_file(
                 safe_filename,
                 file_bytes,
                 current_app.config["ALLOWED_EXTENSIONS"],
@@ -144,6 +145,7 @@ def upload():
                 return redirect(url_for("files.upload"))
             authorized_users.append(user)
 
+        file_hash = sha256_bytes(file_bytes)
         aes_key = generate_aes_key()
         encrypted_blob = aes_gcm_encrypt_to_blob(file_bytes, aes_key)
         stored_path = save_encrypted_file(safe_filename, encrypted_blob)
@@ -152,6 +154,9 @@ def upload():
             owner_id=current_user.id,
             filename=safe_filename,
             stored_path=stored_path,
+            file_size=len(file_bytes),
+            mime_type=detected_mime,
+            sha256_hash=file_hash,
             revoked=False,
         )
         db.session.add(new_file)
@@ -205,6 +210,8 @@ def download(file_id):
         )
         encrypted_blob = load_encrypted_file(file_obj.stored_path)
         plaintext = aes_gcm_decrypt_from_blob(encrypted_blob, aes_key)
+        if file_obj.sha256_hash and sha256_bytes(plaintext) != file_obj.sha256_hash:
+            raise ValueError("Integrity verification failed.")
     except Exception:
         flash("Failed to decrypt file. Access denied or data corrupted.", "danger")
         return redirect(url_for("files.dashboard"))
@@ -325,6 +332,9 @@ def api_list_files():
         return {
             "id": f.id,
             "filename": f.filename,
+            "file_size": f.file_size,
+            "mime_type": f.mime_type,
+            "sha256_hash": f.sha256_hash,
             "owner_id": f.owner_id,
             "revoked": f.revoked,
             "role": role,

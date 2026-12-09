@@ -18,6 +18,15 @@ def create_app(config_class="config.Config"):
     # Create upload folder outside web static root with restrictive permissions
     os.makedirs(app.config["UPLOAD_FOLDER"], mode=0o700, exist_ok=True)
 
+    @app.template_filter("filesize")
+    def format_filesize(num_bytes):
+        size = float(num_bytes or 0)
+        for unit in ("B", "KB", "MB", "GB"):
+            if size < 1024.0 or unit == "GB":
+                return f"{int(size)} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+            size /= 1024.0
+        return f"{int(num_bytes or 0)} B"
+
     # Register blueprints
     from .auth.routes import auth_bp
     from .files.routes import files_bp

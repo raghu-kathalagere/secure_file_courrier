@@ -25,6 +25,14 @@
 
   <p class="mb-2"><strong>Filename:</strong> {{ file.filename }}</p>
   <p class="mb-2"><strong>Owner:</strong> {{ file.owner.email }}</p>
+  <p class="mb-2"><strong>Size:</strong> {{ file.file_size | filesize }}</p>
+  <p class="mb-2"><strong>Content Type:</strong> <code>{{ file.mime_type }}</code></p>
+  {% if file.sha256_hash %}
+  <p class="mb-2"><strong>SHA-256:</strong> <code class="small text-break">{{ file.sha256_hash }}</code></p>
+  {% endif %}
+  {% if file.created_at %}
+  <p class="mb-2"><strong>Uploaded (UTC):</strong> {{ file.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</p>
+  {% endif %}
 
   <p class="mb-2">
     <strong>Status:</strong>

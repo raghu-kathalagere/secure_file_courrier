@@ -81,8 +81,12 @@ _EXTENSION_MIME_MAP = {
 
 def _validate_zip_archive(file_bytes: bytes, check_ooxml_xml: bool = False):
     """Validate ZIP structure, reject path traversal entries, and check XML safety."""
+    max_uncompressed = 100 * 1024 * 1024
     try:
         with zipfile.ZipFile(io.BytesIO(file_bytes), "r") as zf:
+            total_uncompressed = sum(info.file_size for info in zf.infolist())
+            if total_uncompressed > max_uncompressed:
+                raise ValueError("Archive uncompressed size exceeds allowed safety limit.")
             for info in zf.infolist():
                 member = info.filename.replace("\\", "/")
                 if member.startswith("/") or ".." in member.split("/"):

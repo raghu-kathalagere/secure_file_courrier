@@ -36,6 +36,9 @@ class File(db.Model):
 
     filename = db.Column(db.String(255), nullable=False)     # sanitized original filename
     stored_path = db.Column(db.String(500), nullable=False)  # path in UPLOAD_FOLDER
+    file_size = db.Column(db.Integer, nullable=False, default=0)
+    mime_type = db.Column(db.String(120), nullable=False, default="application/octet-stream")
+    sha256_hash = db.Column(db.String(64), nullable=False, default="")
     revoked = db.Column(db.Boolean, default=False)
 
     created_at = db.Column(db.DateTime(timezone=True), default=utc_now)
