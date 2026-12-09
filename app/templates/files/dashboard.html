@@ -58,10 +58,11 @@
                       </a>
                       <form
                         action="{{ url_for('files.revoke', file_id=f.id) }}"
-                        method="POST" class="d-inline"
-                        onsubmit="return confirm('Revoke this file? This cannot be undone.')"
+                        method="POST" class="d-inline confirm-submit"
+                        data-confirm-message="Revoke '{{ f.filename }}'? This will permanently wipe encrypted file data and all recipient keys."
                       >
-                        <button type="submit" class="btn btn-sm btn-outline-danger">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-sm btn-outline-danger" title="Revoke access">
                           <i class="bi bi-x-circle"></i>
                         </button>
                       </form>

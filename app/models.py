@@ -1,6 +1,10 @@
-from datetime import datetime
+from datetime import datetime, timezone
 from .extensions import db, login_manager
 from flask_login import UserMixin
+
+
+def utc_now():
+    return datetime.now(timezone.utc)
 
 
 class User(db.Model, UserMixin):
@@ -11,12 +15,12 @@ class User(db.Model, UserMixin):
     password_hash = db.Column(db.String(255), nullable=False)
 
     public_key = db.Column(db.Text, nullable=False)   # PEM format
-    private_key = db.Column(db.Text, nullable=False)  # PEM format (plain or encrypted)
+    private_key = db.Column(db.Text, nullable=False)  # AES-256-GCM encrypted PEM at rest
 
     # Team / group name for isolation (only same team visible as recipients)
     team_name = db.Column(db.String(100), nullable=True)
 
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime(timezone=True), default=utc_now)
 
     owned_files = db.relationship("File", backref="owner", lazy=True)
 
@@ -30,11 +34,11 @@ class File(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     owner_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
 
-    filename = db.Column(db.String(255), nullable=False)     # original filename
-    stored_path = db.Column(db.String(500), nullable=False)  # path in /data
+    filename = db.Column(db.String(255), nullable=False)     # sanitized original filename
+    stored_path = db.Column(db.String(500), nullable=False)  # path in UPLOAD_FOLDER
     revoked = db.Column(db.Boolean, default=False)
 
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime(timezone=True), default=utc_now)
 
     keys = db.relationship("FileKey", backref="file", lazy=True, cascade="all, delete-orphan")
     events = db.relationship("FileEvent", backref="file", lazy=True, cascade="all, delete-orphan")
@@ -51,7 +55,7 @@ class FileKey(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
 
     encrypted_file_key = db.Column(db.LargeBinary, nullable=False)
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    created_at = db.Column(db.DateTime(timezone=True), default=utc_now)
 
     user = db.relationship("User", backref=db.backref("file_keys", lazy=True))
 
@@ -66,8 +70,8 @@ class FileEvent(db.Model):
     file_id = db.Column(db.Integer, db.ForeignKey("files.id"), nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
 
-    action = db.Column(db.String(50), nullable=False)  # UPLOAD, DOWNLOAD, REVOKE
-    created_at = db.Column(db.DateTime, default=datetime.utcnow)
+    action = db.Column(db.String(50), nullable=False)  # UPLOAD, DOWNLOAD, REVOKE, SHARE, UNSHARE
+    created_at = db.Column(db.DateTime(timezone=True), default=utc_now)
 
     user = db.relationship("User", backref=db.backref("events", lazy=True))
 
@@ -75,7 +79,9 @@ class FileEvent(db.Model):
         return f"<FileEvent file={self.file_id} user={self.user_id} action={self.action}>"
 
 
-# Flask-Login user loader
 @login_manager.user_loader
 def load_user(user_id):
-    return User.query.get(int(user_id))
+    try:
+        return db.session.get(User, int(user_id))
+    except (TypeError, ValueError):
+        return None

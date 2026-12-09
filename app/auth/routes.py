@@ -1,15 +1,44 @@
-from flask import Blueprint, render_template, redirect, url_for, flash, request, jsonify
-from flask_login import login_user, logout_user, current_user, login_required
-from ..extensions import db, bcrypt
+from email_validator import EmailNotValidError, validate_email
+from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, session, url_for
+from flask_login import current_user, login_required, login_user, logout_user
+from flask_wtf.csrf import generate_csrf
+
+from ..crypto_utils import encrypt_private_key, generate_rsa_keypair
+from ..extensions import bcrypt, db
 from ..models import User
-from .forms import RegisterForm, LoginForm
-from ..crypto_utils import generate_rsa_keypair
+from ..security_utils import is_safe_redirect_url, rate_limit
+from .forms import LoginForm, RegisterForm
 
 auth_bp = Blueprint("auth", __name__)
+
+# TODO(security): Consider adding OAuth2/OIDC SSO, MFA (TOTP), and leaked-password checking (e.g. HaveIBeenPwned k-anonymity).
+
+
+def _create_user_account(email: str, password: str, team_name: str) -> User:
+    """Create a user with bcrypt password hash and AES-GCM encrypted RSA private key."""
+    password_hash = bcrypt.generate_password_hash(password).decode("utf-8")
+    public_pem, private_pem = generate_rsa_keypair(bits=2048)
+    encrypted_private_pem = encrypt_private_key(
+        private_pem,
+        current_app.config["KEY_ENCRYPTION_KEY"],
+    )
+
+    user = User(
+        email=email,
+        password_hash=password_hash,
+        public_key=public_pem,
+        private_key=encrypted_private_pem,
+        team_name=team_name,
+    )
+    db.session.add(user)
+    db.session.commit()
+    return user
+
 
 # ========== HTML VIEWS ==========
 
 @auth_bp.route("/register", methods=["GET", "POST"])
+@rate_limit("AUTH_RATE_LIMIT")
 def register():
     if current_user.is_authenticated:
         return redirect(url_for("files.dashboard"))
@@ -20,29 +49,12 @@ def register():
         password = form.password.data
         team_name = form.team_name.data.strip()
 
-        # Check if user already exists
         existing = User.query.filter_by(email=email).first()
         if existing:
             flash("Email is already registered. Please login instead.", "warning")
             return redirect(url_for("auth.login"))
 
-        # Hash password with bcrypt
-        password_hash = bcrypt.generate_password_hash(password).decode("utf-8")
-
-        # Generate RSA keypair for this user
-        public_pem, private_pem = generate_rsa_keypair(bits=2048)
-
-        # Create user
-        user = User(
-            email=email,
-            password_hash=password_hash,
-            public_key=public_pem,
-            private_key=private_pem,
-            team_name=team_name,
-        )
-        db.session.add(user)
-        db.session.commit()
-
+        _create_user_account(email=email, password=password, team_name=team_name)
         flash("Account created successfully. You can now login.", "success")
         return redirect(url_for("auth.login"))
 
@@ -50,6 +62,7 @@ def register():
 
 
 @auth_bp.route("/login", methods=["GET", "POST"])
+@rate_limit("AUTH_RATE_LIMIT")
 def login():
     if current_user.is_authenticated:
         return redirect(url_for("files.dashboard"))
@@ -61,79 +74,74 @@ def login():
 
         user = User.query.filter_by(email=email).first()
         if user and bcrypt.check_password_hash(user.password_hash, password):
+            session.clear()
             login_user(user, remember=form.remember.data)
+            session.permanent = True
             flash("Login successful. Welcome back.", "success")
 
             next_page = request.args.get("next")
-            return redirect(next_page or url_for("files.dashboard"))
-        else:
-            flash("Invalid email or password.", "danger")
+            if next_page and is_safe_redirect_url(next_page):
+                return redirect(next_page)
+            return redirect(url_for("files.dashboard"))
+
+        flash("Invalid email or password.", "danger")
 
     return render_template("auth/login.html", form=form)
 
 
-@auth_bp.route("/logout")
+@auth_bp.route("/logout", methods=["POST"])
 @login_required
 def logout():
     logout_user()
+    session.clear()
     flash("You have been logged out.", "info")
     return redirect(url_for("auth.login"))
 
 
 # ========== API ENDPOINTS (JSON) ==========
 
+@auth_bp.route("/api/csrf-token", methods=["GET"])
+@rate_limit("API_RATE_LIMIT")
+def api_csrf_token():
+    """Provide a CSRF token for authenticated or cookie-based API clients."""
+    return jsonify({"csrf_token": generate_csrf()}), 200
+
+
 @auth_bp.route("/api/register", methods=["POST"])
+@rate_limit("AUTH_RATE_LIMIT")
 def api_register():
-    """
-    JSON body:
-    {
-      "email": "...",
-      "password": "...",
-      "team_name": "RedTeam"
-    }
-    """
-    data = request.get_json() or {}
-    email = (data.get("email") or "").lower().strip()
+    data = request.get_json(silent=True) or {}
+    raw_email = (data.get("email") or "").strip()
     password = data.get("password") or ""
     team_name = (data.get("team_name") or "").strip()
 
-    if not email or not password or not team_name:
+    if not raw_email or not password or not team_name:
         return jsonify({"error": "Email, password, and team_name are required."}), 400
 
-    if len(password) < 8:
-        return jsonify({"error": "Password must be at least 8 characters."}), 400
+    try:
+        validated = validate_email(raw_email, check_deliverability=False)
+        email = validated.normalized.lower()
+    except EmailNotValidError:
+        return jsonify({"error": "Invalid email address."}), 400
+
+    if len(team_name) < 2 or len(team_name) > 100:
+        return jsonify({"error": "team_name must be between 2 and 100 characters."}), 400
+
+    if len(password) < 10 or len(password) > 128:
+        return jsonify({"error": "Password must be between 10 and 128 characters."}), 400
 
     existing = User.query.filter_by(email=email).first()
     if existing:
         return jsonify({"error": "Email already registered."}), 400
 
-    password_hash = bcrypt.generate_password_hash(password).decode("utf-8")
-    public_pem, private_pem = generate_rsa_keypair(bits=2048)
-
-    user = User(
-        email=email,
-        password_hash=password_hash,
-        public_key=public_pem,
-        private_key=private_pem,
-        team_name=team_name,
-    )
-    db.session.add(user)
-    db.session.commit()
-
+    _create_user_account(email=email, password=password, team_name=team_name)
     return jsonify({"message": "User registered successfully."}), 201
 
 
 @auth_bp.route("/api/login", methods=["POST"])
+@rate_limit("AUTH_RATE_LIMIT")
 def api_login():
-    """
-    JSON body:
-    {
-      "email": "...",
-      "password": "..."
-    }
-    Uses Flask-Login session cookies (not JWT) for simplicity.
-    """
-    data = request.get_json() or {}
+    data = request.get_json(silent=True) or {}
     email = (data.get("email") or "").lower().strip()
     password = data.get("password") or ""
 
@@ -142,7 +150,9 @@ def api_login():
 
     user = User.query.filter_by(email=email).first()
     if user and bcrypt.check_password_hash(user.password_hash, password):
+        session.clear()
         login_user(user)
+        session.permanent = True
         return jsonify({"message": "Login successful."}), 200
 
     return jsonify({"error": "Invalid credentials."}), 401
