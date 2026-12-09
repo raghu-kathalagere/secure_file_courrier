@@ -5,9 +5,11 @@ from flask_wtf.csrf import CSRFError
 from .extensions import db, login_manager, bcrypt, csrf
 
 
-def create_app(config_class="config.Config"):
+def create_app(config_class="config.Config", config_overrides=None):
     app = Flask(__name__)
     app.config.from_object(config_class)
+    if config_overrides:
+        app.config.from_mapping(config_overrides)
 
     # Initialize extensions
     db.init_app(app)

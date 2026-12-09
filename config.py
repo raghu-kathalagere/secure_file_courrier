@@ -64,9 +64,8 @@ class Config:
     SECRET_KEY = _resolve_secret("SECRET_KEY", ".flask_secret", byte_length=32)
     KEY_ENCRYPTION_KEY = _resolve_kek()
 
-    SQLALCHEMY_DATABASE_URI = os.environ.get(
-        "DATABASE_URL",
-        "sqlite:///" + os.path.join(BASE_DIR, "secure_courier.db"),
+    SQLALCHEMY_DATABASE_URI = os.environ.get("DATABASE_URL") or (
+        "sqlite:///" + os.path.join(BASE_DIR, "secure_courier.db")
     )
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
